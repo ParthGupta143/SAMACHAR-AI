@@ -54,6 +54,7 @@ from apscheduler.schedulers.blocking import BlockingScheduler
 from pipeline.fetcher import fetch_headlines, save_raw_articles
 from pipeline.processor import process_all
 from pipeline.database import init_db, save_articles
+from pipeline.editions import prune_old_articles
 
 print("SCHEDULER FILE LOADED")
 
@@ -79,6 +80,7 @@ def run_pipeline():
 
         print("STEP 4: Processing articles")
         processed = process_all(articles)
+        prune_old_articles()
 
         if not processed:
             print("❌ No processed articles")

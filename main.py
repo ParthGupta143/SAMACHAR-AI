@@ -60,6 +60,7 @@
 from pipeline.fetcher import fetch_headlines, save_raw_articles
 from pipeline.processor import process_all
 from pipeline.database import init_db, save_articles, get_todays_articles
+from pipeline.editions import prune_old_articles
 from datetime import datetime
 
 if __name__ == "__main__":
@@ -72,13 +73,14 @@ if __name__ == "__main__":
     articles = fetch_headlines()
     if not articles:
         print("⚠️ No articles fetched.")
-        exit()
+        raise SystemExit(1)
 
     # Save raw backup
     save_raw_articles(articles)
 
     # Process through Groq
     processed = process_all(articles)
+    prune_old_articles()
 
     # Save to database (not JSON anymore)
     if processed:
