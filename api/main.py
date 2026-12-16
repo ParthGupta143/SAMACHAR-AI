@@ -2,7 +2,7 @@
 
 from fastapi import FastAPI, HTTPException, Query, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 from pydantic import BaseModel
 from sqlalchemy import func
@@ -11,6 +11,7 @@ from pipeline.database import (
     SessionLocal, Article, Quiz,
     UserQuizAttempt, init_db
 )
+from pipeline.editions import IST, archive_window, prune_old_articles
 
 # ─────────────────────────────────────────────
 # 🚀 APP INIT
@@ -92,8 +93,6 @@ def root():
 #         "count": len(articles),
 #         "articles": [article_to_dict(a) for a in articles]
 #     }
-from datetime import datetime, timedelta
-
 @app.get("/api/news/today")
 def get_today(limit: int = 50):
     session = SessionLocal()
@@ -127,6 +126,32 @@ def get_recent(limit: int = 50):
         "count": len(articles),
         "articles": [article_to_dict(a) for a in articles]
     }
+
+
+@app.get("/api/editions")
+def get_editions():
+    start, end = archive_window()
+    with SessionLocal() as session:
+        articles = (
+            session.query(Article)
+            .filter(Article.created_at >= start, Article.created_at < end)
+            .order_by(
+                Article.exam_relevance_score.desc().nulls_last(),
+                Article.created_at.desc(),
+                Article.id.desc(),
+            )
+            .all()
+        )
+        editions = {}
+        for article in articles:
+            day = article.created_at.replace(tzinfo=timezone.utc).astimezone(IST).date().isoformat()
+            editions.setdefault(day, []).append(article_to_dict(article))
+        return {
+            "editions": [
+                {"date": day, "articles": editions[day]}
+                for day in sorted(editions, reverse=True)
+            ]
+        }
 
 
 @app.get("/api/news/{article_id}")
@@ -253,21 +278,6 @@ def get_stats():
 # 🧠 PIPELINE LOGIC (BACKGROUND)
 # ─────────────────────────────────────────────
 def actually_run_pipeline():
-    # from datetime import datetime, timedelta
-    # from pipeline.database import SessionLocal, Article
-
-    # 🧹 DELETE OLD ARTICLES (older than 2 days)
-    session = SessionLocal()
-    cutoff = datetime.utcnow() - timedelta(days=2)
-
-    session.query(Article).filter(
-        Article.created_at < cutoff
-    ).delete()
-
-    session.commit()
-    session.close()
-
-    # 🔽 existing code (same rakho)
     from pipeline.fetcher import fetch_headlines, save_raw_articles
     from pipeline.processor import process_all
     from pipeline.database import save_articles
@@ -278,6 +288,7 @@ def actually_run_pipeline():
 
     save_raw_articles(articles)
     processed = process_all(articles)
+    prune_old_articles()
 
     if processed:
         save_articles(processed)
@@ -430,8 +441,8 @@ def get_profile(user_id: str):
     .filter(UserStats.clerk_user_id == user_id)\
     .first()
 
-    avg_score = (stats.total_score / stats.total_attempts) if stats.total_attempts else 0
     if total_attempts == 0:
+        session.close()
         return {
             "total_attempts": 0,
             "avg_score": 0,

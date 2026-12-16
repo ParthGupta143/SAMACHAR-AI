@@ -1,105 +1,51 @@
-import { useState, useEffect } from 'react';
-import { getArticle } from '../api';
-import { CATEGORY_COLORS } from '../components/CategorySidebar';
+import { useEffect, useState } from "react";
+import { ChevronLeft, ExternalLink } from "lucide-react";
+import { getArticle } from "../api";
+import { Empty, SaveButton } from "../newspaper/Newspaper";
+import { facts, imageFor, sourceUrl } from "../newspaper/model";
 
-export default function ArticleDetail({ articleId, onBack }) {
-  const [article, setArticle] = useState(null);
-
+export default function ArticleDetail({ articleId, cached, saved, toggle, onRead }) {
+  const [story, setStory] = useState(null);
+  const [error, setError] = useState("");
   useEffect(() => {
-    getArticle(articleId).then(r => setArticle(r.data));
-  }, [articleId]);
+    if (cached) return;
+    if (!/^\d+$/.test(articleId || "")) {
+      setError("Story not found.");
+      return;
+    }
+    let active = true;
+    getArticle(articleId).then(({ data }) => {
+      if (active) setStory(data);
+    }).catch((reason) => {
+      if (active) setError(reason.response?.status === 404 ? "This story is no longer in the news archive." : "Could not load this story.");
+    });
+    return () => { active = false; };
+  }, [articleId, cached]);
 
-  if (!article) {
-    return (
-      <div className="text-center py-20 text-gray-400">
-        Loading...
-      </div>
-    );
-  }
+  const article = cached || story;
+  const readId = article?.id;
+  useEffect(() => {
+    if (readId !== undefined) onRead(readId);
+  }, [onRead, readId]);
 
-  const colorClass =
-    CATEGORY_COLORS[article.category] || "bg-gray-100 text-gray-700";
-
-  return (
-    <div className="max-w-3xl mx-auto px-6 py-8">
-
-      <button
-        onClick={onBack}
-        className="text-orange-500 text-sm mb-6 hover:underline"
-      >
-        ← Back to News
-      </button>
-
-      <span
-        className={`text-xs font-medium px-3 py-1 rounded-full ${colorClass}`}
-      >
-        {article.category}
-      </span>
-
-      <h1 className="text-2xl font-bold text-gray-900 mt-3 mb-4">
-        {article.title}
-      </h1>
-
-      <div className="flex gap-4 text-xs text-gray-500 mb-6">
-        <span>📰 {article.source_name}</span>
-        <span>⭐ Score: {article.exam_relevance_score}/10</span>
-        <span className="text-green-600">
-          ✅ {article.verification_status}
-        </span>
-      </div>
-
-      <div className="bg-orange-50 border-l-4 border-orange-400 p-4 rounded-r-lg mb-6">
-        <p className="text-sm text-gray-800 leading-relaxed">
-          {article.summary}
-        </p>
-      </div>
-
-      <div className="mb-6">
-        <h2 className="font-bold text-gray-800 mb-2">
-          Key Points
-        </h2>
-
-        <ul className="space-y-2">
-          {article.key_points?.map((p, i) => (
-            <li
-              key={i}
-              className="flex gap-2 text-sm text-gray-700"
-            >
-              <span className="text-orange-400 font-bold">
-                →
-              </span>
-              {p}
-            </li>
-          ))}
-        </ul>
-      </div>
-
-      <div className="bg-blue-50 p-4 rounded-xl">
-        <h2 className="font-bold text-gray-800 mb-2">
-          📌 Important for Exam
-        </h2>
-
-        <ul className="space-y-1">
-          {article.important_facts?.map((f, i) => (
-            <li
-              key={i}
-              className="text-sm text-blue-800"
-            >
-              • {f}
-            </li>
-          ))}
-        </ul>
-      </div>
-
-      <a
-        href={article.source_url}
-        target="_blank"
-        rel="noreferrer"
-        className="inline-block mt-6 text-sm text-orange-500 hover:underline"
-      >
-        Read full article →
-      </a>
-
-    </div>
-  );
+  return <div className="np-wrap np-main">
+    <article className="np-detail">
+      <a className="np-text-button" href="#front"><ChevronLeft size={16} /> Front Page</a>
+      {article ? <>
+        <div className="np-card-top"><span className="np-kicker">{article.category}</span><SaveButton article={article} saved={saved} toggle={toggle} /></div>
+        <h1>{article.title}</h1>
+        <div className="np-meta">
+          <span>{article.source_name}</span>
+          {article.exam_relevance_score > 0 && <span>{article.exam_relevance_score}/10 relevance</span>}
+          {article.verification_status && <span>{article.verification_status}</span>}
+        </div>
+        <img className="np-detail-image" src={imageFor(article)} alt="" />
+        {article.summary && <p className="np-detail-summary">{article.summary}</p>}
+        {[["Key Points", facts(article.key_points)], ["Important for Exams", facts(article.important_facts)]].map(([heading, items]) => (
+          items.length > 0 && <section className="np-panel" key={heading}><h2>{heading}</h2><ul>{items.map((item, index) => <li key={index}>{item}</li>)}</ul></section>
+        ))}
+        {sourceUrl(article) && <a className="np-text-button" href={sourceUrl(article)} target="_blank" rel="noreferrer">Read the original story <ExternalLink size={16} /></a>}
+      </> : <Empty alert={!!error}>{error || "Loading story…"}</Empty>}
+    </article>
+  </div>;
 }
